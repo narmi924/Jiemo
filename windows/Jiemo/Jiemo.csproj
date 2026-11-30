@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>Jiemo.ico</ApplicationIcon>
+    <Product>截墨 Jiemo</Product>
+    <Description>在冻结的屏幕上框选、标注和复制截图</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Jiemo.ico" />
+    <InternalsVisibleTo Include="Jiemo.Tests" />
+  </ItemGroup>
+</Project>

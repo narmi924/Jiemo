@@ -7,7 +7,7 @@
 免费开源的 macOS 截图与标注工具。<br>
 冻结屏幕框选，在选区上直接标注，回车复制，不弹编辑窗口。
 
-[下载](https://github.com/r0eXpeR/jiemo/releases/latest) · [更新日志](CHANGELOG.md) · [隐私说明](PRIVACY.md) · [参与贡献](CONTRIBUTING.md)
+[macOS 下载](https://github.com/r0eXpeR/jiemo/releases/latest) · [Windows 版](#windows-版) · [更新日志](CHANGELOG.md) · [隐私说明](PRIVACY.md) · [参与贡献](CONTRIBUTING.md)
 
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
 ![Universal](https://img.shields.io/badge/Apple%20芯片%20%2F%20Intel-Universal-555)
@@ -258,6 +258,26 @@ tccutil reset ScreenCapture io.github.r0exper.jiemo
 ```
 
 开启过开机启动的话，先在设置中关闭；已经删除了 App 的，可以到「系统设置 → 通用 → 登录项」中移除。
+
+## Windows 版
+
+Windows 版常驻系统托盘。按 `Ctrl+Shift+F1` 冻结桌面，拖动框选，松手即可复制原始像素大小的截图。需要标注时，按住 `Alt` 松手，或者用 `Ctrl+Shift+F2` 开始。双击托盘图标也能截图，右键可选标注或退出。
+
+在选区内可以画矩形（`R`）、椭圆（`O`）、箭头（`A`）、画笔（`P`）、高亮（`H`），也可以输入文字（`T`）、点序号（`N`）或拖出纯黑遮挡（`M`）。文字按回车落在图上，再按回车复制。用 `Ctrl+Z` 撤销、`Ctrl+Y` 重做、`Ctrl+S` 保存 PNG，`Esc` 取消。预览卡片、贴图和窗口外观目前仅在 macOS 版提供。
+
+在 Windows 上安装 .NET 10 SDK 后，从仓库根目录运行：
+
+```powershell
+dotnet run --project windows/Jiemo -c Release
+```
+
+要生成可在其他 Windows x64 电脑上直接运行的单文件程序：
+
+```powershell
+dotnet publish windows/Jiemo -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+```
+
+生成的程序位于 `windows/Jiemo/bin/Release/net10.0-windows/win-x64/publish/Jiemo.exe`。
 
 ## 从源码构建
 

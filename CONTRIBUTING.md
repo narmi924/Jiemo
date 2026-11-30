@@ -6,6 +6,10 @@
 
 ## 开发环境
 
+Windows 版使用 C# 和 Windows Forms，构建方法见 [README](README.md#windows-版)。在 Windows 上运行 `dotnet test windows/Jiemo.Tests -c Release` 可检查选区几何、标注和导出。
+
+### macOS
+
 需要 Xcode 16+ 与 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。`project.yml` 是唯一的工程来源，`.xcodeproj` 不入库。
 
 ```bash
