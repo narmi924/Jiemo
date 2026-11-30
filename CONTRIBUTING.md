@@ -6,7 +6,7 @@
 
 ## 开发环境
 
-Windows 版使用 C# 和 Windows Forms，构建方法见 [README](README.md#windows-版)。在 Windows 上运行 `dotnet test windows/Jiemo.Tests -c Release` 可检查选区几何、标注和导出。
+Windows 版使用 C# 和 .NET Framework 4.8 的 Windows Forms，构建方法见 [README](README.md#windows-版)。在 Windows 上运行 `dotnet test windows/Jiemo.Tests -c Release` 可检查选区几何、标注编辑、打码和图像导出。
 
 ### macOS
 

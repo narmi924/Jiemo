@@ -23,6 +23,7 @@ Configs/Signing.local.xcconfig
 Build/
 /windows/**/bin/
 /windows/**/obj/
+/tmp/
 
 # 签名与公证凭据：任何情况下都不入库
 *.p12

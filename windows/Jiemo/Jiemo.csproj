@@ -1,17 +1,22 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>12.0</LangVersion>
     <UseWindowsForms>true</UseWindowsForms>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>Jiemo.ico</ApplicationIcon>
     <Product>截墨 Jiemo</Product>
+    <Version>1.0.1</Version>
     <Description>在冻结的屏幕上框选、标注和复制截图</Description>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="WindowsBase" />
+    <Reference Include="PresentationCore" />
     <EmbeddedResource Include="Jiemo.ico" />
+    <EmbeddedResource Include="../../THIRD_PARTY_NOTICES.md" LogicalName="Jiemo.Notices" />
     <InternalsVisibleTo Include="Jiemo.Tests" />
   </ItemGroup>
 </Project>

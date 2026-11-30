@@ -1,386 +1,585 @@
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
+using System.Drawing.Drawing2D;
 using Microsoft.Win32;
 
 namespace Jiemo;
 
-internal sealed class CaptureOverlay : Form
+internal enum FinishAction
 {
+    Default,
+    Copy,
+    Save,
+    Pin
+}
+internal sealed partial class CaptureOverlay : Form
+{
+    private readonly FrozenDesktop source;
     private readonly Bitmap frozen;
-    private readonly bool startInEditor;
-    private readonly Rectangle hintScreen;
-    private readonly CaptureDrawing drawing = new();
-    private readonly ToolStrip toolbar = new() { Dock = DockStyle.None, GripStyle = ToolStripGripStyle.Hidden, Visible = false };
-    private readonly Dictionary<InkTool, ToolStripButton> toolButtons = [];
-    private readonly ToolStripButton undo;
-    private readonly ToolStripButton redo;
-    private readonly ToolStripDropDownButton palette = new("颜色");
-    private Color ink = Color.Firebrick;
-    private InkTool tool = InkTool.Arrow;
-    private Point? selectionStart;
-    private Rectangle selection;
-    private bool editing;
-    private Stroke? draft;
-    private InlineTextBox? textBox;
-    private Font? editFont;
-
-    internal CaptureOverlay(Bitmap frozen, Rectangle desktop, bool startInEditor)
+    private readonly Preferences options;
+    private readonly bool forceEdit;
+    private readonly CaptureDrawing drawing;
+    private readonly Action<Screenshot, FinishAction> finish;
+    private WindowStyle style => drawing.Style;
+    private ToolStrip toolbar = null!;
+    private Rectangle selection, monitor, before;
+    private Point cursor, origin, previous;
+    private InkTool tool;
+    private int selected = -1, handle = -1;
+    private enum Drag
     {
-        this.frozen = frozen;
-        this.startInEditor = startInEditor;
-        hintScreen = Screen.FromPoint(Cursor.Position).Bounds;
-        hintScreen.Offset(-desktop.X, -desktop.Y);
+        None,
+        Create,
+        Region,
+        Mark,
+        Draw
+    }
+    private Drag drag;
+    private Stroke? draft;
+    private bool editing, magnifier;
+    private InlineTextBox? input;
+    private Font? inputFont;
+    private Color ink, highlight = Color.FromArgb(255, 204, 0);
+    private float width, fontSize, strength;
+    private bool filled;
+    private CoverMode mode = CoverMode.马赛克;
+    private LabelStyle label;
+    private long lastAdjustment;
+    private string adjustment = "";
+    private RectangleF[]? paintBands;
+    private ToolTip? tip;
+    private float ScaleFactor { get; set; } = 1;
+    private int Px(float value) => Math.Max(1, (int)Math.Round(value * ScaleFactor));
+    private Rectangle ImageBounds => new(Point.Empty, frozen.Size);
+    private Point Local(Point p) => new(p.X - selection.X, p.Y - selection.Y);
+    private static Point Clipped(Point p,
+                                 Rectangle box) => new(CaptureDrawing.Limit(p.X, box.Left, box.Right - 1),
+                                                       CaptureDrawing.Limit(p.Y, box.Top, box.Bottom - 1));
+    private Rectangle ScreenBox(Point p)
+    {
+        if (monitor.Contains(p))
+            return monitor;
+        var point = PointToScreen(p);
+        ScaleFactor = Native.ScaleAt(point);
+        var area = Screen.FromPoint(point).Bounds;
+        area.Offset(-source.Desktop.X, -source.Desktop.Y);
+        return Rectangle.Intersect(area, ImageBounds);
+    }
+    internal CaptureOverlay(FrozenDesktop source, Preferences options, bool forceEdit,
+                            Action<Screenshot, FinishAction> finish, Screenshot? reopen = null)
+    {
+        this.source = source;
+        frozen = source.Pixels;
+        this.options = options;
+        this.forceEdit = forceEdit;
+        this.finish = finish;
+        drawing = reopen?.Drawing.Copy() ?? new CaptureDrawing();
+        drawing.Style = reopen?.Style.Copy() ?? options.Frame.Copy();
+        ink = options.Ink;
+        width = options.Width;
+        fontSize = options.FontSize;
+        strength = options.Strength;
+        magnifier = options.Magnifier;
         AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
         TopMost = true;
         DoubleBuffered = true;
-        Bounds = desktop;
+        Bounds = source.Desktop;
         Cursor = Cursors.Cross;
         Text = "截墨 · 区域截图";
-        AddTool(InkTool.Rectangle, "矩形", "R");
-        AddTool(InkTool.Ellipse, "椭圆", "O");
-        AddTool(InkTool.Arrow, "箭头", "A");
-        AddTool(InkTool.Pen, "画笔", "P");
-        AddTool(InkTool.Highlighter, "高亮", "H");
-        AddTool(InkTool.Text, "文字", "T");
-        AddTool(InkTool.Number, "序号", "N");
-        AddTool(InkTool.Cover, "遮挡", "M");
-        foreach (var (name, color) in new[] { ("红色", Color.Firebrick), ("蓝色", Color.RoyalBlue),
-                     ("绿色", Color.ForestGreen), ("黑色", Color.Black), ("白色", Color.White) })
+        cursor = PointToClient(System.Windows.Forms.Cursor.Position);
+        monitor = ScreenBox(cursor);
+        if (reopen != null)
         {
-            palette.DropDownItems.Add(name, null, (_, _) =>
-            {
-                ink = color;
-                palette.ForeColor = color == Color.White ? Color.DimGray : color;
-                palette.Text = name;
-            });
+            selection = reopen.Selection;
+            editing = true;
+            monitor = ScreenBox(selection.Location);
         }
-        toolbar.Items.Add(palette);
-        toolbar.Items.Add(new ToolStripSeparator());
-        undo = AddCommand("撤销", "Ctrl+Z", () => EditHistory(false));
-        redo = AddCommand("重做", "Ctrl+Y", () => EditHistory(true));
-        toolbar.Items.Add(new ToolStripSeparator());
-        AddCommand("复制", "Enter", () => Finish(false));
-        AddCommand("保存", "Ctrl+S", () => Finish(true));
-        AddCommand("取消", "Esc", Close);
-        Controls.Add(toolbar);
-        SelectTool(tool);
-        UpdateHistoryButtons();
     }
-
-    private void AddTool(InkTool kind, string label, string shortcut)
-    {
-        toolButtons[kind] = AddCommand(label, shortcut, () => SelectTool(kind));
-    }
-
-    private ToolStripButton AddCommand(string label, string shortcut, Action action)
-    {
-        var button = new ToolStripButton(label) { ToolTipText = $"{label} ({shortcut})", DisplayStyle = ToolStripItemDisplayStyle.Text };
-        button.Click += (_, _) => action();
-        toolbar.Items.Add(button);
-        return button;
-    }
-
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        SystemEvents.SessionSwitch += OnSessionSwitch;
+        SystemEvents.SessionSwitch += SessionSwitch;
         Activate();
+        if (editing)
+            OpenEditor();
     }
-
-    private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
+    private void SessionSwitch(object sender, SessionSwitchEventArgs e)
     {
         if (e.Reason == SessionSwitchReason.SessionLock && IsHandleCreated)
-            BeginInvoke(Close);
+            BeginInvoke((Action)Close);
     }
-
     protected override void WndProc(ref Message m)
     {
-        // 分辨率变化或系统休眠后不再显示旧桌面。
-        if (Visible && (m.Msg == 0x007E || (m.Msg == 0x0218 && m.WParam == 4)))
-            BeginInvoke(Close);
+        if (Visible && (m.Msg == 0x007E || (m.Msg == 0x0218 && m.WParam.ToInt32() == 4)))
+            BeginInvoke((Action)Close);
+        if (m.Msg == 0x000F && drag == Drag.Create && !magnifier)
+        {
+            // WinForms 的 ClipRectangle 是多块脏区的包围盒；大选区的中间仍是同一张冻结图。
+            IntPtr region = Native.CreateRectRgn(0, 0, 0, 0);
+            try
+            {
+                if (Native.GetUpdateRgn(Handle, region, false) == 3)
+                {
+                    using var shape = Region.FromHrgn(region);
+                    using var matrix = new Matrix();
+                    paintBands = shape.GetRegionScans(matrix);
+                }
+                base.WndProc(ref m);
+            }
+            finally
+            {
+                paintBands = null;
+                Native.DeleteObject(region);
+            }
+            return;
+        }
         base.WndProc(ref m);
     }
-
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
-            SystemEvents.SessionSwitch -= OnSessionSwitch;
-            editFont?.Dispose();
+            SystemEvents.SessionSwitch -= SessionSwitch;
+            tip?.Dispose();
+            inputFont?.Dispose();
         }
         base.Dispose(disposing);
     }
-
-    private Point InSelection(Point point) => new(
-        Math.Clamp(point.X - selection.X, 0, selection.Width - 1),
-        Math.Clamp(point.Y - selection.Y, 0, selection.Height - 1));
-
-    private Point OnDesktop(Point point) => new(
-        Math.Clamp(point.X, 0, frozen.Width - 1), Math.Clamp(point.Y, 0, frozen.Height - 1));
+    private void OpenEditor()
+    {
+        if (buttons.Count == 0)
+            BuildToolbar();
+        drawing.Reframe(selection);
+        editing = true;
+        monitor = ScreenBox(selection.Location);
+        toolbar.Visible = true;
+        RefreshBar();
+        Invalidate();
+    }
+    private static Point[] Handles(
+        Rectangle box) => [box.Location, new(box.Left + box.Width / 2, box.Top), new(box.Right, box.Top),
+                           new(box.Right, box.Top + box.Height / 2), new(box.Right, box.Bottom),
+                           new(box.Left + box.Width / 2, box.Bottom), new(box.Left, box.Bottom),
+                           new(box.Left, box.Top + box.Height / 2)];
+    private int FindHandle(Rectangle box, Point p) => Array.FindIndex(Handles(box),
+                                                                      q => Math.Abs(q.X - p.X) <= Px(4) &&
+                                                                           Math.Abs(q.Y - p.Y) <= Px(4));
+    internal static Rectangle MoveBox(Rectangle from, int dx, int dy, Rectangle limit) =>
+        new(CaptureDrawing.Limit(from.X + dx, limit.Left, limit.Right - from.Width),
+            CaptureDrawing.Limit(from.Y + dy, limit.Top, limit.Bottom - from.Height), from.Width, from.Height);
+    internal static Rectangle ResizeBox(Rectangle box, int grip, int dx, int dy, Rectangle limit, bool square)
+    {
+        int l = box.Left, t = box.Top, r = box.Right, b = box.Bottom;
+        bool left = grip is 0 or 6 or 7, right = grip is 2 or 3 or 4, top = grip is 0 or 1 or 2,
+             bottom = grip is 4 or 5 or 6;
+        if (left)
+            l = CaptureDrawing.Limit(l + dx, limit.Left, r - 1);
+        if (right)
+            r = CaptureDrawing.Limit(r + dx, l + 1, limit.Right);
+        if (top)
+            t = CaptureDrawing.Limit(t + dy, limit.Top, b - 1);
+        if (bottom)
+            b = CaptureDrawing.Limit(b + dy, t + 1, limit.Bottom);
+        if (square && (left || right) && (top || bottom))
+        {
+            int size = Math.Min(Math.Max(r - l, b - t), Math.Min(left ? r - limit.Left : limit.Right - l,
+                                                                 top ? b - limit.Top : limit.Bottom - t));
+            if (left)
+                l = r - size;
+            else
+                r = l + size;
+            if (top)
+                t = b - size;
+            else
+                b = t + size;
+        }
+        return Rectangle.FromLTRB(l, t, r, b);
+    }
+    private Rectangle Snapped(Point p) =>
+        (ModifierKeys & Keys.Control) != 0
+            ? Rectangle.Empty
+            : Rectangle.Intersect(monitor, source.Windows.FirstOrDefault(w => w.Contains(p)));
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (e.Button == MouseButtons.Right) { Close(); return; }
-        if (e.Button != MouseButtons.Left) return;
+        adjustment = "";
+        if (e.Button == MouseButtons.Right)
+        {
+            Escape();
+            return;
+        }
+        if (e.Button != MouseButtons.Left)
+            return;
         CommitText();
         Focus();
+        cursor = origin = previous = e.Location;
+        handle = -1;
         if (!editing)
         {
-            selectionStart = OnDesktop(e.Location);
+            monitor = ScreenBox(origin);
+            drag = Drag.Create;
             Capture = true;
             Invalidate();
             return;
         }
-        if (!selection.Contains(e.Location)) return;
-        draft = new Stroke(tool, InSelection(e.Location), DeviceDpi / 96f, ink);
-        if (tool == InkTool.Text)
-            BeginText(e.Location);
+        var local = Local(origin);
+        int hit = drawing.Hit(local, Px(4));
+        if (e.Clicks >= 2 && selection.Contains(origin))
+        {
+            if (hit >= 0 && drawing[hit].Tool == InkTool.Text)
+            {
+                selected = hit;
+                draft = drawing[hit].Copy();
+                BeginText();
+            }
+            else if (tool == InkTool.Select)
+                Finish(FinishAction.Default);
+            return;
+        }
+        if (selected >= 0 && (handle = FindHandle(drawing[selected].Bounds, local)) >= 0)
+            drag = Drag.Mark;
+        else if ((handle = FindHandle(selection, origin)) >= 0)
+            drag = Drag.Region;
+        else if (selection.Contains(origin))
+        {
+            if (tool == InkTool.Select || (selected >= 0 && hit == selected))
+            {
+                selected = hit;
+                drag = hit >= 0 ? Drag.Mark : Drag.Region;
+                if (hit >= 0)
+                    LoadStroke(drawing[hit]);
+            }
+            else
+            {
+                selected = -1;
+                draft = NewStroke(local);
+                if (tool == InkTool.Text)
+                {
+                    BeginText();
+                    return;
+                }
+                drag = Drag.Draw;
+            }
+        }
+        else if (drawing.Count == 0 && tool == InkTool.Select)
+        {
+            editing = false;
+            toolbar.Visible = false;
+            selection = Rectangle.Empty;
+            monitor = ScreenBox(origin);
+            drag = Drag.Create;
+            Capture = true;
+            Invalidate();
+            return;
+        }
         else
         {
-            Capture = true;
-            InvalidateStroke(e.Location, e.Location);
+            selected = -1;
+            RefreshBar();
+            Invalidate();
+            return;
         }
+        before = drag == Drag.Mark ? drawing[selected].Bounds : selection;
+        Capture = true;
+        RefreshBar();
+        Invalidate();
     }
-
+    private Stroke NewStroke(Point p) => new(tool, p, ScaleFactor, tool == InkTool.Highlighter ? highlight : ink)
+    {
+        Width = width,
+        FontSize = fontSize,
+        Strength = strength,
+        Filled = filled,
+        Label = label,
+        Mode = mode
+    };
+    private void LoadStroke(Stroke s)
+    {
+        if (s.Tool == InkTool.Highlighter)
+            highlight = s.Color;
+        else if (s.Tool != InkTool.Cover)
+            ink = s.Color;
+        width = s.Width;
+        fontSize = s.FontSize;
+        strength = s.Strength;
+        filled = s.Filled;
+        label = s.Label;
+        mode = s.Mode;
+    }
+    private void UpdateDrag(Point p)
+    {
+        int dx = p.X - origin.X, dy = p.Y - origin.Y;
+        bool shift = (ModifierKeys & Keys.Shift) != 0;
+        switch (drag)
+        {
+            case Drag.Create:
+                if ((Native.GetKeyState((int)Keys.Space) & 0x8000) != 0 && !selection.IsEmpty)
+                {
+                    var shifted = MoveBox(selection, p.X - previous.X, p.Y - previous.Y, monitor);
+                    origin.Offset(shifted.X - selection.X, shifted.Y - selection.Y);
+                    selection = shifted;
+                    previous = p;
+                    return;
+                }
+                var end = Clipped(p, monitor);
+                int x = end.X - origin.X, y = end.Y - origin.Y;
+                if (shift)
+                {
+                    int side = Math.Max(Math.Abs(x), Math.Abs(y));
+                    x = (x < 0 ? -1 : 1) * side;
+                    y = (y < 0 ? -1 : 1) * side;
+                }
+                bool center = (ModifierKeys & Keys.Alt) != 0;
+                var a = center ? Clipped(new Point(origin.X - x, origin.Y - y), monitor) : origin;
+                selection = CaptureDrawing.DraggedPixels(a, Clipped(new Point(origin.X + x, origin.Y + y), monitor));
+                break;
+            case Drag.Region:
+                selection =
+                    handle < 0 ? MoveBox(before, dx, dy, monitor) : ResizeBox(before, handle, dx, dy, monitor, shift);
+                drawing.Reframe(selection);
+                PositionBar();
+                break;
+            case Drag.Mark:
+                if (dx == 0 && dy == 0 && draft == null)
+                    break;
+                var bounds = new Rectangle(Point.Empty, selection.Size);
+                var next =
+                    handle < 0 ? MoveBox(before, dx, dy, bounds) : ResizeBox(before, handle, dx, dy, bounds, shift);
+                draft = drawing[selected].Copy();
+                draft.Transform(before, next);
+                break;
+            case Drag.Draw:
+                var point = Local(Clipped(p, selection));
+                if (shift && draft?.Tool is InkTool.Rectangle or InkTool.Ellipse)
+                {
+                    int n = Math.Min(Math.Abs(point.X - draft.Start.X), Math.Abs(point.Y - draft.Start.Y));
+                    point = new Point(draft.Start.X + Math.Sign(point.X - draft.Start.X) * n,
+                                      draft.Start.Y + Math.Sign(point.Y - draft.Start.Y) * n);
+                }
+                draft?.Move(point);
+                break;
+        }
+        previous = p;
+    }
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (selectionStart is Point anchor)
+        var old = cursor;
+        var oldMonitor = monitor;
+        var oldEnd = draft?.End;
+        cursor = e.Location;
+        if (drag == Drag.None && !editing)
+            monitor = ScreenBox(cursor);
+        var oldRegion = selection;
+        UpdateDrag(cursor);
+        if (editing && drag == Drag.None)
+            return;
+        if (oldMonitor != monitor)
         {
-            UpdateSelection(anchor, e.Location);
+            Invalidate();
+            return;
         }
-        else if (draft != null && textBox == null)
+        if (drag == Drag.Draw && draft?.Tool is InkTool.Pen or InkTool.Highlighter && oldEnd.HasValue)
         {
-            Point previous = draft.End;
-            draft.Move(InSelection(e.Location));
-            Point start = draft.Tool is InkTool.Pen or InkTool.Highlighter ? previous : draft.Start;
-            var dirty = Rectangle.Union(CaptureDrawing.Between(start, previous), CaptureDrawing.Between(start, draft.End));
+            var dirty = CaptureDrawing.Between(oldEnd.Value, draft.End);
             dirty.Offset(selection.Location);
-            InvalidateStroke(dirty.Location, new Point(dirty.Right, dirty.Bottom));
-        }
-    }
-
-    private void InvalidateStroke(Point a, Point b)
-    {
-        var dirty = CaptureDrawing.Between(a, b);
-        int padding = LogicalToDeviceUnits(22);
-        dirty.Inflate(padding, padding);
-        Invalidate(dirty);
-    }
-
-    private void UpdateSelection(Point anchor, Point point)
-    {
-        Rectangle previous = selection;
-        selection = CaptureDrawing.DraggedPixels(anchor, OnDesktop(point));
-        if (previous.Width > 0 && previous.Height > 0 && selection.Width > 0 && selection.Height > 0)
-        {
-            var dirty = Rectangle.Union(previous, selection);
-            dirty.Inflate(2, 2);
+            int padding = Px(width * 2.5f + 3);
+            dirty.Inflate(padding, padding);
             Invalidate(dirty);
         }
-        else Invalidate();
+        else if (editing && drag is Drag.Draw or Drag.Mark)
+        {
+            var dirty = selection;
+            dirty.Inflate(Px(6), Px(6));
+            Invalidate(dirty);
+        }
+        else if (drag == Drag.Create && !oldRegion.IsEmpty && !selection.IsEmpty && !magnifier)
+        {
+            using var dirty = new Region(oldRegion);
+            dirty.Xor(selection);
+            // 两条边交换明暗时，另一端未移动的边不用重画。
+            void ChangedEdge(Rectangle a, Rectangle b)
+            {
+                if (a == b)
+                    return;
+                dirty.Union(a);
+                dirty.Union(b);
+            }
+            ChangedEdge(new(oldRegion.Left, oldRegion.Top, 1, oldRegion.Height),
+                        new(selection.Left, selection.Top, 1, selection.Height));
+            ChangedEdge(new(oldRegion.Right - 1, oldRegion.Top, 1, oldRegion.Height),
+                        new(selection.Right - 1, selection.Top, 1, selection.Height));
+            ChangedEdge(new(oldRegion.Left, oldRegion.Bottom - 1, oldRegion.Width, 1),
+                        new(selection.Left, selection.Bottom - 1, selection.Width, 1));
+            ChangedEdge(new(oldRegion.Left, oldRegion.Top, oldRegion.Width, 1),
+                        new(selection.Left, selection.Top, selection.Width, 1));
+            dirty.Union(SizeBadge(oldRegion));
+            dirty.Union(SizeBadge(selection));
+            Invalidate(dirty);
+        }
+        else if (!editing && drag == Drag.None && !magnifier)
+        {
+            InvalidateGuides(old);
+            InvalidateGuides(cursor);
+            if (Snapped(old) != Snapped(cursor))
+            {
+                Invalidate(Snapped(old));
+                Invalidate(Snapped(cursor));
+            }
+        }
+        else
+            Invalidate();
     }
-
+    private void InvalidateGuides(Point p)
+    {
+        Invalidate(new Rectangle(0, p.Y - 1, Width, 3));
+        Invalidate(new Rectangle(p.X - 1, 0, 3, Height));
+    }
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        if (e.Button != MouseButtons.Left) return;
-        if (selectionStart is Point anchor)
+        if (e.Button != MouseButtons.Left || drag == Drag.None)
+            return;
+        var completed = drag;
+        UpdateDrag(e.Location);
+        drag = Drag.None;
+        Capture = false;
+        if (completed == Drag.Create)
         {
-            UpdateSelection(anchor, e.Location);
-            selectionStart = null;
-            Capture = false;
-            if (selection.Width == 0 || selection.Height == 0)
+            if (Math.Abs(e.X - origin.X) < Px(3) && Math.Abs(e.Y - origin.Y) < Px(3))
+                selection = Snapped(origin);
+            if (selection.IsEmpty)
             {
-                selection = Rectangle.Empty;
                 Invalidate();
                 return;
             }
-            if (startInEditor || ModifierKeys.HasFlag(Keys.Alt))
-                OpenEditor(e.Location);
+            if (forceEdit || options.Annotate ? (ModifierKeys & Keys.Control) == 0
+                                              : (ModifierKeys & Keys.Alt) != 0)
+                OpenEditor();
             else
-                Finish(false);
+                Finish(FinishAction.Default);
+            return;
         }
-        else if (draft != null && textBox == null)
+        if (draft is { HasContent: true })
         {
-            draft.Move(InSelection(e.Location));
-            drawing.Add(draft);
-            draft = null;
-            Capture = false;
-            UpdateHistoryButtons();
-            Invalidate(selection);
+            if (completed == Drag.Mark)
+                drawing.Replace(selected, draft);
+            else if (completed == Drag.Draw)
+                drawing.Add(draft);
         }
+        draft = null;
+        RefreshBar();
+        Invalidate();
     }
-
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
         base.OnMouseCaptureChanged(e);
-        if (Capture) return;
-        if (selectionStart != null) { selectionStart = null; selection = Rectangle.Empty; }
-        if (textBox == null) draft = null;
-        Invalidate();
+        if (!Capture && drag != Drag.None)
+            CancelDrag();
     }
-
-    private void OpenEditor(Point near)
+    private void CancelDrag()
     {
-        editing = true;
-        var screen = RectangleToClient(Screen.FromPoint(PointToScreen(near)).Bounds);
-        var size = toolbar.GetPreferredSize(Size.Empty);
-        toolbar.AutoSize = false;
-        toolbar.Size = new Size(Math.Min(screen.Width, size.Width), size.Height);
-        toolbar.Location = CaptureDrawing.PlaceToolbar(selection, screen, toolbar.Size, LogicalToDeviceUnits(6));
-        toolbar.Visible = true;
-        Invalidate();
-    }
-
-    private void SelectTool(InkTool next)
-    {
-        CommitText();
-        tool = next;
-        foreach (var (kind, button) in toolButtons) button.Checked = kind == next;
-        palette.Enabled = next is not (InkTool.Highlighter or InkTool.Cover);
-    }
-
-    private void BeginText(Point point)
-    {
-        editFont ??= new Font(SystemFonts.MessageBoxFont!.FontFamily, 18 * DeviceDpi / 96f, FontStyle.Regular, GraphicsUnit.Pixel);
-        textBox = new InlineTextBox
+        if (drag == Drag.Region)
         {
-            Font = editFont, ForeColor = ink,
-            BackColor = ink == Color.White ? Color.DimGray : Color.White, BorderStyle = BorderStyle.FixedSingle,
-            Location = point, Width = Math.Min(LogicalToDeviceUnits(280), selection.Right - point.X)
-        };
-        Controls.Add(textBox);
-        textBox.BringToFront();
-        textBox.Focus();
+            selection = before;
+            drawing.Reframe(selection);
+        }
+        if (drag == Drag.Create)
+            selection = Rectangle.Empty;
+        drag = Drag.None;
+        draft = null;
+        Capture = false;
+        PositionBar();
+        Invalidate();
     }
-
+    private void Escape()
+    {
+        if (input != null)
+            EndText(false);
+        else if (drag != Drag.None)
+            CancelDrag();
+        else if (editing && (selected >= 0 || tool != InkTool.Select))
+            Choose(InkTool.Select);
+        else
+            Close();
+    }
+    private void BeginText()
+    {
+        var s = draft!;
+        inputFont = new Font(SystemFonts.MessageBoxFont.FontFamily, s.FontSize * s.Scale, FontStyle.Regular,
+                             GraphicsUnit.Pixel);
+        input = new InlineTextBox
+        {
+            Multiline = true,
+            AcceptsReturn = true,
+            Font = inputFont,
+            Text = s.Text,
+            ForeColor = s.Color,
+            BackColor = s.Color.GetBrightness() > .82f ? Color.DimGray : Color.White,
+            Bounds = new Rectangle(
+                                        selection.X + s.Start.X, selection.Y + s.Start.Y,
+                                        Math.Min(Px(300), Math.Max(Px(30), selection.Width - s.Start.X)),
+                                        Math.Max(Px(54), s.Bounds.Height + Px(8)))
+        };
+        Controls.Add(input);
+        input.BringToFront();
+        input.Focus();
+        input.SelectAll();
+    }
     private void CommitText()
     {
-        if (textBox == null || draft == null) return;
-        draft.Text = textBox.Text;
-        drawing.Add(draft);
+        if (input != null)
+            EndText(true);
+    }
+    private void EndText(bool commit)
+    {
+        var box = input!;
+        input = null;
+        if (commit && draft != null)
+        {
+            draft.Text = box.Text;
+            if (selected >= 0 && draft.HasContent)
+                drawing.Replace(selected, draft);
+            else if (selected < 0)
+                drawing.Add(draft);
+        }
         draft = null;
-        textBox.Dispose();
-        textBox = null;
+        box.Dispose();
+        inputFont?.Dispose();
+        inputFont = null;
         Focus();
-        UpdateHistoryButtons();
-        Invalidate(selection);
+        RefreshBar();
+        Invalidate();
     }
-
-    private void UpdateHistoryButtons()
-    {
-        undo.Enabled = drawing.CanUndo;
-        redo.Enabled = drawing.CanRedo;
-    }
-
-    private void EditHistory(bool forward)
+    private void Finish(FinishAction action)
     {
         CommitText();
-        if (forward) drawing.Redo(); else drawing.Undo();
-        UpdateHistoryButtons();
-        Invalidate(selection);
-    }
-
-    protected override bool ProcessCmdKey(ref Message msg, Keys keys)
-    {
-        if (textBox != null)
-        {
-            if (textBox.Composing) return base.ProcessCmdKey(ref msg, keys);
-            if (keys == Keys.Enter) { CommitText(); return true; }
-            if (keys == Keys.Escape) { textBox.Clear(); CommitText(); return true; }
-            return base.ProcessCmdKey(ref msg, keys);
-        }
-        if (keys == Keys.Escape) { Close(); return true; }
-        if (selectionStart == null && !editing && keys == (Keys.Control | Keys.A))
-        {
-            var point = PointToClient(Cursor.Position);
-            selection = RectangleToClient(Screen.FromPoint(Cursor.Position).Bounds);
-            OpenEditor(point);
-            return true;
-        }
-        if (!editing || draft != null) return base.ProcessCmdKey(ref msg, keys);
-        switch (keys)
-        {
-            case Keys.Enter: case Keys.Control | Keys.C: Finish(false); break;
-            case Keys.Control | Keys.S: Finish(true); break;
-            case Keys.Control | Keys.Z: EditHistory(false); break;
-            case Keys.Control | Keys.Y: case Keys.Control | Keys.Shift | Keys.Z: EditHistory(true); break;
-            case Keys.R: SelectTool(InkTool.Rectangle); break;
-            case Keys.O: SelectTool(InkTool.Ellipse); break;
-            case Keys.A: SelectTool(InkTool.Arrow); break;
-            case Keys.P: SelectTool(InkTool.Pen); break;
-            case Keys.H: SelectTool(InkTool.Highlighter); break;
-            case Keys.T: SelectTool(InkTool.Text); break;
-            case Keys.N: SelectTool(InkTool.Number); break;
-            case Keys.M: SelectTool(InkTool.Cover); break;
-            default: return base.ProcessCmdKey(ref msg, keys);
-        }
-        return true;
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        var clip = Rectangle.Intersect(e.ClipRectangle, new Rectangle(Point.Empty, frozen.Size));
-        if (!clip.IsEmpty) g.DrawImage(frozen, clip, clip, GraphicsUnit.Pixel);
-        if (selection.Width > 0 && selection.Height > 0)
-        {
-            using var shade = new SolidBrush(Color.FromArgb(105, Color.Black));
-            using var outside = new Region(clip);
-            outside.Exclude(selection);
-            g.FillRegion(shade, outside);
-            drawing.Paint(g, selection, draft);
-            g.DrawRectangle(Pens.White, selection.X, selection.Y, selection.Width - 1, selection.Height - 1);
-        }
-        else if (selectionStart == null)
-        {
-            string hint = startInEditor ? "拖动框选后标注   ·   Esc 取消" : "拖动框选后复制   ·   按住 Alt 松手可标注   ·   Esc 取消";
-            Size size = TextRenderer.MeasureText(g, hint, Font);
-            var badge = new Rectangle(hintScreen.Left + (hintScreen.Width - size.Width) / 2 - 10,
-                hintScreen.Top + LogicalToDeviceUnits(20), size.Width + 20, size.Height + 10);
-            g.FillRectangle(Brushes.Black, badge);
-            TextRenderer.DrawText(g, hint, Font, badge, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        }
-        base.OnPaint(e);
-    }
-
-    private void Finish(bool save)
-    {
-        CommitText();
-        using var dialog = save ? new SaveFileDialog
-        {
-            Filter = "PNG 图像 (*.png)|*.png", DefaultExt = "png", FileName = $"截墨-{DateTime.Now:yyyyMMdd-HHmmss}.png"
-        } : null;
-        if (dialog != null && dialog.ShowDialog(this) != DialogResult.OK) return;
         try
         {
-            using var result = drawing.Export(frozen, selection);
-            if (dialog == null) Clipboard.SetImage(result);
-            else result.Save(dialog.FileName, ImageFormat.Png);
+            finish(new Screenshot(source, selection, drawing, style, ScaleFactor), action);
             Close();
         }
-        catch (Exception error) when (error is ExternalException or IOException or UnauthorizedAccessException)
+        catch (Exception e)
+            when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices
+                      .ExternalException or ArgumentException or System.ComponentModel.Win32Exception)
         {
-            if (!editing) OpenEditor(selection.Location);
-            MessageBox.Show(this, error.Message, save ? "无法保存截图" : "无法复制截图", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            OpenEditor();
+            MessageBox.Show(this, e.Message, "无法输出截图");
         }
     }
 }
 
-// 候选词窗口先处理回车和 Esc，随后才轮到覆盖层提交或取消文字。
 internal sealed class InlineTextBox : TextBox
 {
     internal bool Composing { get; private set; }
-
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == 0x010D) Composing = true;  // WM_IME_STARTCOMPOSITION
-        if (m.Msg == 0x010E) Composing = false; // WM_IME_ENDCOMPOSITION
+        if (m.Msg == 0x010D)
+            Composing = true;
+        if (m.Msg == 0x010E)
+            Composing = false;
         base.WndProc(ref m);
     }
 }

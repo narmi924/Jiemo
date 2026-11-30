@@ -4,7 +4,7 @@
 
 # 截墨 Jiemo
 
-免费开源的 macOS 截图与标注工具。<br>
+免费开源的 macOS 与 Windows 截图及标注工具。<br>
 冻结屏幕框选，在选区上直接标注，回车复制，不弹编辑窗口。
 
 [macOS 下载](https://github.com/r0eXpeR/jiemo/releases/latest) · [Windows 版](#windows-版) · [更新日志](CHANGELOG.md) · [隐私说明](PRIVACY.md) · [参与贡献](CONTRIBUTING.md)
@@ -259,25 +259,30 @@ tccutil reset ScreenCapture io.github.r0exper.jiemo
 
 开启过开机启动的话，先在设置中关闭；已经删除了 App 的，可以到「系统设置 → 通用 → 登录项」中移除。
 
+Windows 版更新时先从托盘退出，再解压新版本覆盖程序文件。卸载时先关闭「登录 Windows 时启动截墨」，退出后删除解压目录。需要清除偏好或拖图临时文件时，可分别删除 `%LOCALAPPDATA%\Jiemo\settings.xml` 与 `%TEMP%\Jiemo\Drag`。
+
 ## Windows 版
 
-Windows 版常驻系统托盘。按 `Ctrl+Shift+F1` 冻结桌面，拖动框选，松手即可复制原始像素大小的截图。需要标注时，按住 `Alt` 松手，或者用 `Ctrl+Shift+F2` 开始。双击托盘图标也能截图，右键可选标注或退出。
+在 Windows 10 1903 及以上版本或 Windows 11 上，解压便携包，保留同目录下的 `Jiemo.exe.config`，双击 `Jiemo.exe`。程序使用系统随附的 .NET Framework 4.8 或更高版本。托盘中双击截墨即可截图，右键进入设置。再次启动程序也会打开设置。
 
-在选区内可以画矩形（`R`）、椭圆（`O`）、箭头（`A`）、画笔（`P`）、高亮（`H`），也可以输入文字（`T`）、点序号（`N`）或拖出纯黑遮挡（`M`）。文字按回车落在图上，再按回车复制。用 `Ctrl+Z` 撤销、`Ctrl+Y` 重做、`Ctrl+S` 保存 PNG，`Esc` 取消。预览卡片、贴图和窗口外观目前仅在 macOS 版提供。
+| 想做什么 | Windows 操作 |
+| --- | --- |
+| 框选、标注、截当前屏、重截上次区域 | 默认全局快捷键依次为 `Ctrl+Shift+F1` 至 `F4`。设置中可录制快捷键或切换预设 |
+| 精确框选 | 单击吸附窗口，按住 `Ctrl` 暂停吸附。`Shift` 拉正方形、`Alt` 从中心拉框、空格平移。`L` 显示放大镜，`C` / `Shift+C` 复制 HEX / RGB |
+| 松手后留在选区 | 极速模式下按住 `Alt` 松手。默认原地标注时，按住 `Ctrl` 松手即可直接完成 |
+| 画标注 | 数字 `1`–`9` 或 `R O A P H T M N S` 依次选择矩形、椭圆、箭头、画笔、高亮、文字、打码、序号、聚光灯。工具条的「样式」可选颜色、填充、文字底卡、打码方式或强度，滚轮微调参数 |
+| 修改标注或选区 | `V` 切回选择，单击或 `Tab` 选标注，拖动标注或手柄，方向键微调，`Ctrl+D` 复制，`Delete` 删除。双击文字重新编辑，`Shift+Enter` 换行。`Ctrl+Z` 撤销、`Ctrl+Y` 重做。`Esc` 逐级取消 |
+| 美化并输出 | `B` 切换窗口外观，可调背景、留白、圆角、标题栏和投影。回车按默认动作完成，`Ctrl+C` 复制，`Ctrl+S` 保存 PNG，`Ctrl+P` 贴图 |
+| 复制后继续用图 | 点预览卡片或托盘的「标注上次截图」继续编辑，拖出预览卡片可发送 PNG 文件。桌面贴图可移动、滚轮缩放、`Alt` 加滚轮调透明度，双击关闭，右键可继续标注 |
 
-在 Windows 上安装 .NET 10 SDK 后，从仓库根目录运行：
+**从源码构建。** 在 Windows 上安装 .NET SDK（支持 C# 12）和 .NET Framework 4.8 Developer Pack，然后从仓库根目录运行：
 
 ```powershell
-dotnet run --project windows/Jiemo -c Release
+dotnet build windows/Jiemo -c Release
+.\windows\Jiemo\bin\Release\net48\Jiemo.exe
 ```
 
-要生成可在其他 Windows x64 电脑上直接运行的单文件程序：
-
-```powershell
-dotnet publish windows/Jiemo -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-```
-
-生成的程序位于 `windows/Jiemo/bin/Release/net10.0-windows/win-x64/publish/Jiemo.exe`。
+分发文件为 `windows/Jiemo/bin/Release/net48/` 中的 `Jiemo.exe`、`Jiemo.exe.config` 和仓库根目录的 `LICENSE`。
 
 ## 从源码构建
 
