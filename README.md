@@ -265,6 +265,8 @@ Windows 版更新时先从托盘退出，再解压新版本覆盖程序文件。
 
 在 Windows 10 1903 及以上版本或 Windows 11 上，解压便携包，保留同目录下的 `Jiemo.exe.config`，双击 `Jiemo.exe`。程序使用系统随附的 .NET Framework 4.8 或更高版本。托盘中双击截墨即可截图，右键进入设置。再次启动程序也会打开设置。
 
+<img src="docs/assets/windows-annotated-request.png" width="720" alt="Windows 版导出的示例图。箭头标出 401 响应，马赛克遮住模拟凭据。">
+
 | 想做什么 | Windows 操作 |
 | --- | --- |
 | 框选、标注、截当前屏、重截上次区域 | 默认全局快捷键依次为 `Ctrl+Shift+F1` 至 `F4`。设置中可录制快捷键或切换预设 |
