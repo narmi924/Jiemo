@@ -263,7 +263,11 @@ Windows 版更新时先从托盘退出，再解压新版本覆盖程序文件。
 
 ## Windows 版
 
-在 Windows 10 1903 及以上版本或 Windows 11 上，解压便携包，保留同目录下的 `Jiemo.exe.config`，双击 `Jiemo.exe`。程序使用系统随附的 .NET Framework 4.8 或更高版本。托盘中双击截墨即可截图，右键进入设置。再次启动程序也会打开设置。
+由社区维护（[**@narmi924**](https://github.com/narmi924)）。
+
+v1.0.1 的发布附件仅提供 macOS 版。要试用 Windows 版，登录 GitHub，在 [Windows 构建记录](https://github.com/r0eXpeR/Jiemo/actions?query=workflow%3AWindows)中打开一次成功的运行，从页面底部的 **Artifacts** 下载 `Jiemo-Windows.zip`。后续版本发布 Windows 包后，也可从对应的 [Release 附件](https://github.com/r0eXpeR/Jiemo/releases)下载。
+
+在 Windows 10 1903 及以上版本或 Windows 11 上，解压 ZIP，保留同目录下的 `Jiemo.exe.config`，双击 `Jiemo.exe`。程序使用系统随附的 .NET Framework 4.8 或更高版本。托盘中双击截墨即可截图，右键进入设置。再次启动程序也会打开设置。
 
 <img src="docs/assets/windows-annotated-request.png" width="720" alt="Windows 版导出的示例图。箭头标出 401 响应，马赛克遮住模拟凭据。">
 
@@ -284,7 +288,7 @@ dotnet build windows/Jiemo -c Release
 .\windows\Jiemo\bin\Release\net48\Jiemo.exe
 ```
 
-分发文件为 `windows/Jiemo/bin/Release/net48/` 中的 `Jiemo.exe`、`Jiemo.exe.config` 和仓库根目录的 `LICENSE`。
+发布 Windows 版时，从对应版本标签的 Windows 构建中下载 `Jiemo-Windows.zip`，直接将其添加到 Release 附件。
 
 ## 从源码构建
 

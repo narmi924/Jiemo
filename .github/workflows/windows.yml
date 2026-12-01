@@ -1,0 +1,42 @@
+name: Windows
+
+on:
+  push:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
+  pull_request:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 构建应用与测试
+        run: dotnet build windows/Jiemo.Tests/Jiemo.Tests.csproj -c Release
+
+      - name: 运行测试
+        run: dotnet test windows/Jiemo.Tests/Jiemo.Tests.csproj -c Release --no-build
+
+      - name: 打包 Windows 便携版
+        run: |
+          $output = 'windows/Jiemo/bin/Release/net48'
+          Compress-Archive -LiteralPath "$output/Jiemo.exe", "$output/Jiemo.exe.config", 'LICENSE' -DestinationPath Jiemo-Windows.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: Jiemo-Windows.zip
+          archive: false
+          if-no-files-found: error
