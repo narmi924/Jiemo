@@ -40,6 +40,8 @@ internal sealed class TrayContext : ApplicationContext
     private Bitmap? nextImage;
     private FinishAction lastAction;
     private bool busy;
+    private ScrollSession? scrolling;
+    private const int SettingsCommand = 7;
     internal TrayContext()
     {
         using var stream = typeof(TrayContext).Assembly.GetManifestResourceStream("Jiemo.Jiemo.ico")!;
@@ -47,7 +49,7 @@ internal sealed class TrayContext : ApplicationContext
         icon = (Icon)sourceIcon.Clone();
         hotkeys = new HotkeyWindow(id =>
                                    {
-                                       if (id == 5)
+                                       if (id == SettingsCommand)
                                            Settings();
                                        else
                                            Capture(id);
@@ -57,7 +59,7 @@ internal sealed class TrayContext : ApplicationContext
         delay.Tick += (_, _) =>
         {
             delay.Stop();
-            if (command == 5)
+            if (command == SettingsCommand)
                 Settings();
             else
                 Capture(command);
@@ -94,10 +96,10 @@ internal sealed class TrayContext : ApplicationContext
     {
         while (menu.Items.Count > 0)
             menu.Items[0].Dispose();
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < options.Shortcuts.Length; i++)
         {
             int id = i + 1;
-            var item = new ToolStripMenuItem(SettingsForm.Actions[i], null, (_, _) => Queue(id));
+            var item = new ToolStripMenuItem(id == 5 && scrolling != null ? "完成长截图" : SettingsForm.Actions[i], null, (_, _) => Queue(id));
             item.ShortcutKeyDisplayString = SettingsForm.Shortcut(options.Shortcuts[i]);
             item.Enabled = id != 4 || !options.LastRegion.IsEmpty;
             menu.Items.Add(item);
@@ -114,7 +116,7 @@ internal sealed class TrayContext : ApplicationContext
             .Enabled = last != null;
         menu.Items.Add("关闭全部贴图", null, (_, _) => ClosePins()).Enabled = surfaces.Any(s => s.Pinned);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("设置…", null, (_, _) => Queue(5));
+        menu.Items.Add("设置…", null, (_, _) => Queue(SettingsCommand));
         menu.Items.Add("检查更新…", null,
                        (_, _) => Process.Start(new ProcessStartInfo(
                            "https://github.com/r0eXpeR/Jiemo/releases")
@@ -155,8 +157,8 @@ internal sealed class TrayContext : ApplicationContext
     }
     private void Capture(int id, Screenshot? reopen = null)
     {
-        if (busy)
-            return;
+        if (scrolling != null && id == 5) { scrolling.Finish(); return; }
+        if (busy) return;
         if (id == 6)
         {
             reopen ??= last;
@@ -208,8 +210,25 @@ internal sealed class TrayContext : ApplicationContext
             else
             {
                 using var editor =
-                    new CaptureOverlay(source, options, id == 2 || reopen != null, Complete, reopen);
+                    new CaptureOverlay(source, options, id == 2 || reopen != null, Complete, reopen, id == 5);
                 editor.ShowDialog();
+                if (editor.ScrollRegion is Rectangle region)
+                {
+                    Native.DwmFlush();
+                    using var session = new ScrollSession(region, Native.ScaleAt(region.Location));
+                    scrolling = session;
+                    try { session.ShowDialog(); }
+                    finally { scrolling = null; }
+                    if (session.Failure != null) Message("长截图已停止", session.Failure);
+                    if (session.Result is Bitmap image)
+                    {
+                        var pixels = new FrozenDesktop(image, new Rectangle(region.Location, image.Size), []);
+                        sources.Add(pixels);
+                        var whole = new Rectangle(Point.Empty, image.Size);
+                        Complete(new Screenshot(pixels, whole, new CaptureDrawing(), editor.ScrollStyle,
+                            Native.ScaleAt(region.Location), region), FinishAction.Default);
+                    }
+                }
             }
         }
         catch (Exception e) when (e is ExternalException or ArgumentException or IOException or
@@ -258,11 +277,14 @@ internal sealed class TrayContext : ApplicationContext
         nextImage = shot.Render();
         if (copy || save)
             Output(shot, copy, save, nextImage);
-        var owner = Screen.FromRectangle(shot.Global);
-        var area = shot.Global;
-        area.Offset(-owner.Bounds.X, -owner.Bounds.Y);
-        options.LastRegion = area;
-        options.LastDisplay = owner.DeviceName;
+        if (shot.ScrollArea == null)
+        {
+            var owner = Screen.FromRectangle(shot.Global);
+            var area = shot.Global;
+            area.Offset(-owner.Bounds.X, -owner.Bounds.Y);
+            options.LastRegion = area;
+            options.LastDisplay = owner.DeviceName;
+        }
         next = shot;
         lastAction = action;
     }
@@ -385,7 +407,7 @@ internal sealed class HotkeyWindow : NativeWindow, IDisposable
     private static extern bool PostMessage(IntPtr hwnd, int message, IntPtr w, IntPtr l);
     private const string Title = "Jiemo.Windows.Hotkeys";
     private readonly Action<int> trigger;
-    private int[] current = new int[4];
+    private int[] current = new int[SettingsForm.Actions.Length];
     internal HotkeyWindow(Action<int> trigger)
     {
         this.trigger = trigger;
@@ -400,7 +422,7 @@ internal sealed class HotkeyWindow : NativeWindow, IDisposable
     internal string? Register(int[] keys)
     {
         var failed = new List<string>();
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < keys.Length; i++)
         {
             int k = keys[i];
             if (k == 0)
@@ -425,7 +447,7 @@ internal sealed class HotkeyWindow : NativeWindow, IDisposable
         for (int i = 0; i < current.Length; i++)
             if (current[i] != 0)
                 UnregisterHotKey(Handle, i + 1);
-        current = new int[4];
+        current = new int[SettingsForm.Actions.Length];
     }
     internal string? Change(int[] keys)
     {
@@ -444,7 +466,7 @@ internal sealed class HotkeyWindow : NativeWindow, IDisposable
         if (m.Msg == 0x0312)
             trigger(m.WParam.ToInt32());
         else if (m.Msg == 0x8001)
-            trigger(5);
+            trigger(7);
         else
             base.WndProc(ref m);
     }

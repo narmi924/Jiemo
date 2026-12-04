@@ -14,7 +14,10 @@ internal sealed class ScreenshotWindow : Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 4500 };
     private Point? down;
     private Point location;
-    private float zoom = 1;
+    private float zoom = 1, fitZoom = 1;
+    private int panX, panY;
+    private readonly bool longImage;
+    private readonly Size fullSize;
     private int swipe;
     private readonly Rectangle start, target;
     private readonly System.Windows.Forms.Timer fly = new() { Interval = 16 };
@@ -33,6 +36,7 @@ internal sealed class ScreenshotWindow : Form
                               Action<string, Screenshot> action)
     {
         Shot = shot;
+        longImage = shot.ScrollArea.HasValue; fullSize = result.Size;
         Pinned = pinned;
         this.action = action;
         preferences = prefs;
@@ -50,6 +54,14 @@ internal sealed class ScreenshotWindow : Form
         {
             image = (Bitmap)result.Clone();
             Bounds = shot.Style.Outer(shot.Global, shot.Scale);
+            if (longImage)
+            {
+                int w = Math.Min(image.Width, Math.Min(screen.Width, Math.Max((int)(250 * dpi), shot.Global.Width)));
+                int h = Math.Min(image.Height, Math.Min((int)(screen.Height * .8), Math.Max((int)(180 * dpi), shot.Global.Height)));
+                Bounds = new Rectangle(CaptureDrawing.Limit(shot.Global.X, screen.Left, screen.Right - w),
+                    CaptureDrawing.Limit(shot.Global.Y, screen.Top, screen.Bottom - h), w, h);
+                fitZoom = zoom = image.Height >= image.Width ? (float)w / image.Width : (float)h / image.Height;
+            }
             target = start = Bounds;
         }
         else
@@ -57,7 +69,19 @@ internal sealed class ScreenshotWindow : Form
             float factor = Math.Min(230 * dpi / result.Width, 145 * dpi / result.Height);
             var size =
                 new Size(Math.Max(1, (int)(result.Width * factor)), Math.Max(1, (int)(result.Height * factor)));
-            image = new Bitmap(result, size);
+            if (longImage)
+            {
+                var cut = new Rectangle(0, 0, Math.Min(result.Width, (int)(result.Height * 1.65)),
+                    Math.Min(result.Height, (int)(result.Width * .9)));
+                cut.Width = Math.Max(1, cut.Width); cut.Height = Math.Max(1, cut.Height);
+                factor = Math.Min(230 * dpi / cut.Width, 145 * dpi / cut.Height);
+                size = new Size(Math.Max(1, (int)(cut.Width * factor)), Math.Max(1, (int)(cut.Height * factor)));
+                image = new Bitmap(size.Width, size.Height);
+                using var view = Graphics.FromImage(image);
+                view.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                view.DrawImage(result, new Rectangle(Point.Empty, size), cut, GraphicsUnit.Pixel);
+            }
+            else image = new Bitmap(result, size);
             int gap = (int)(16 * dpi);
             int w = Math.Max((int)(159 * dpi), size.Width), h = Math.Max((int)(75 * dpi), size.Height);
             bool right = prefs.Corner is Corner.右上角 or Corner.右下角,
@@ -128,6 +152,7 @@ internal sealed class ScreenshotWindow : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
+        if (Pinned && longImage) { DrawLongPin(e.Graphics); return; }
         float factor = Math.Min((float)ClientSize.Width / image.Width, (float)ClientSize.Height / image.Height);
         int w = (int)(factor * image.Width), h = (int)(factor * image.Height);
         if (w == image.Width && h == image.Height)
@@ -137,6 +162,9 @@ internal sealed class ScreenshotWindow : Form
             e.Graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
             e.Graphics.DrawImage(image, new Rectangle((Width - w) / 2, (Height - h) / 2, w, h));
         }
+        if (longImage)
+            TextRenderer.DrawText(e.Graphics, $"{fullSize.Width} × {fullSize.Height}", Font,
+                new Point(4, Height - Font.Height - 4), Color.White, Color.FromArgb(35, 35, 38));
         e.Graphics.DrawRectangle(Pens.DimGray, 0, 0, Width - 1, Height - 1);
     }
     protected override void OnMouseEnter(EventArgs e)
@@ -254,8 +282,26 @@ internal sealed class ScreenshotWindow : Form
         if (Pinned)
             Close();
     }
+    private void DrawLongPin(Graphics g)
+    {
+        var src = new RectangleF(panX / zoom, panY / zoom, Math.Min(image.Width, Width / zoom),
+            Math.Min(image.Height, Height / zoom));
+        var dest = new RectangleF(0, 0, src.Width * zoom, src.Height * zoom);
+        g.DrawImage(image, dest, src, GraphicsUnit.Pixel);
+    }
+    private void Pan(int dx, int dy)
+    {
+        panX = CaptureDrawing.Limit(panX + dx, 0, Math.Max(0, (int)(image.Width * zoom) - Width));
+        panY = CaptureDrawing.Limit(panY + dy, 0, Math.Max(0, (int)(image.Height * zoom) - Height));
+        Invalidate();
+    }
     private void SetZoom(float value)
     {
+        if (longImage)
+        {
+            zoom = Math.Max(fitZoom * .5f, Math.Min(Math.Max(3, fitZoom), value));
+            Pan(0, 0); return;
+        }
         zoom = Math.Max(.5f, Math.Min(3, value));
         var center = new Point(Left + Width / 2, Top + Height / 2);
         int w = Math.Max(1, (int)(image.Width * zoom)), h = Math.Max(1, (int)(image.Height * zoom));
@@ -269,11 +315,32 @@ internal sealed class ScreenshotWindow : Form
             return;
         if ((ModifierKeys & Keys.Alt) != 0)
             Opacity = Math.Min(1, Math.Max(.15, Opacity + .05 * Math.Sign(e.Delta)));
-        else
-            SetZoom(zoom + .1f * Math.Sign(e.Delta));
+        else if (longImage && (ModifierKeys & Keys.Control) == 0)
+        {
+            int step = -(int)(54 * Shot.Scale) * Math.Sign(e.Delta);
+            if ((ModifierKeys & Keys.Shift) != 0 || image.Width > image.Height) Pan(step, 0); else Pan(0, step);
+        }
+        else SetZoom(zoom + .1f * Math.Sign(e.Delta));
     }
     protected override bool ProcessCmdKey(ref Message m, Keys key)
     {
+        if (Pinned && longImage)
+        {
+            bool wide = image.Width > image.Height;
+            int step = (int)(42 * Shot.Scale);
+            switch (key)
+            {
+                case Keys.Home: panX = panY = 0; Invalidate(); return true;
+                case Keys.End: Pan(image.Width * 4, image.Height * 4); return true;
+                case Keys.Left: Pan(-step, 0); return true;
+                case Keys.Right: Pan(step, 0); return true;
+                case Keys.Up: Pan(0, -step); return true;
+                case Keys.Down: Pan(0, step); return true;
+                case Keys.PageUp: case Keys.PageDown: case Keys.Space:
+                    int sign = key == Keys.PageUp ? -1 : 1;
+                    Pan(wide ? sign * Width * 4 / 5 : 0, wide ? 0 : sign * Height * 4 / 5); return true;
+            }
+        }
         switch (key)
         {
             case Keys.Escape:

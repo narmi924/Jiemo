@@ -195,13 +195,14 @@ internal sealed class ScreenSurface : IDisposable
 }
 
 internal sealed class Screenshot(FrozenDesktop source, Rectangle selection, CaptureDrawing drawing,
-                                 WindowStyle style, float scale)
+                                 WindowStyle style, float scale, Rectangle? scrollArea = null)
 {
     internal readonly FrozenDesktop Source = source;
     internal readonly Rectangle Selection = selection;
     internal readonly CaptureDrawing Drawing = drawing.Copy();
     internal readonly WindowStyle Style = style.Copy();
     internal readonly float Scale = scale;
+    internal readonly Rectangle? ScrollArea = scrollArea;
     internal Bitmap Render()
     {
         var content = Drawing.Export(Source.Pixels, Selection);
@@ -210,8 +211,8 @@ internal sealed class Screenshot(FrozenDesktop source, Rectangle selection, Capt
             return content;
         using (content) return Style.Compose(content, Scale);
     }
-    internal Rectangle Global =>
-        new(Source.Desktop.X + Selection.X, Source.Desktop.Y + Selection.Y, Selection.Width, Selection.Height);
+    internal Rectangle Global => ScrollArea ??
+        new Rectangle(Source.Desktop.X + Selection.X, Source.Desktop.Y + Selection.Y, Selection.Width, Selection.Height);
 
     internal static string FileName(string template, Size size, DateTime now)
     {

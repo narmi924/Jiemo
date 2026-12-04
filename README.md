@@ -293,7 +293,7 @@ Windows 版更新时先从托盘退出，再解压新版本覆盖程序文件。
 
 由社区维护（[**@narmi924**](https://github.com/narmi924)）。
 
-v1.0.1 的发布附件仅提供 macOS 版。要试用 Windows 版，登录 GitHub，在 [Windows 构建记录](https://github.com/r0eXpeR/Jiemo/actions?query=workflow%3AWindows)中打开一次成功的运行，从页面底部的 **Artifacts** 下载 `Jiemo-Windows.zip`。后续版本发布 Windows 包后，也可从对应的 [Release 附件](https://github.com/r0eXpeR/Jiemo/releases)下载。
+从 [v1.1.0 发布附件](https://github.com/r0eXpeR/Jiemo/releases/tag/v1.1.0)下载 `Jiemo-Windows.zip`。这个正式包提供区域截图和标注。要试用 Windows 长截图，登录 GitHub，在 [Windows 构建记录](https://github.com/r0eXpeR/Jiemo/actions/workflows/windows.yml)中打开包含长截图改动的成功运行，从 **Artifacts** 下载同名 ZIP。
 
 在 Windows 10 1903 及以上版本或 Windows 11 上，解压 ZIP，保留同目录下的 `Jiemo.exe.config`，双击 `Jiemo.exe`。程序使用系统随附的 .NET Framework 4.8 或更高版本。托盘中双击截墨即可截图，右键进入设置。再次启动程序也会打开设置。
 
@@ -302,12 +302,15 @@ v1.0.1 的发布附件仅提供 macOS 版。要试用 Windows 版，登录 GitHu
 | 想做什么 | Windows 操作 |
 | --- | --- |
 | 框选、标注、截当前屏、重截上次区域 | 默认全局快捷键依次为 `Ctrl+Shift+F1` 至 `F4`。设置中可录制快捷键或切换预设 |
+| 滚动长截图 | `Ctrl+Shift+L` 框选后松手，或在普通选区按 `Ctrl+L`。先往下或往右滚动决定方向，往回滚可向另一端补图。点「自动滚动」或在提示条按空格，到底后自动完成。点「完成」或再按全局快捷键导出，`Esc` 取消 |
 | 精确框选 | 单击吸附窗口，按住 `Ctrl` 暂停吸附。`Shift` 拉正方形、`Alt` 从中心拉框、空格平移。`L` 显示放大镜，`C` / `Shift+C` 复制 HEX / RGB |
 | 松手后留在选区 | 极速模式下按住 `Alt` 松手。默认原地标注时，按住 `Ctrl` 松手即可直接完成 |
 | 画标注 | 数字 `1`–`9` 或 `R O A P H T M N S` 依次选择矩形、椭圆、箭头、画笔、高亮、文字、打码、序号、聚光灯。工具条的「样式」可选颜色、填充、文字底卡、打码方式或强度，滚轮微调参数 |
 | 修改标注或选区 | `V` 切回选择，单击或 `Tab` 选标注，拖动标注或手柄，方向键微调，`Ctrl+D` 复制，`Delete` 删除。双击文字重新编辑，`Shift+Enter` 换行。`Ctrl+Z` 撤销、`Ctrl+Y` 重做。`Esc` 逐级取消 |
 | 美化并输出 | `B` 切换窗口外观，可调背景、留白、圆角、标题栏和投影。回车按默认动作完成，`Ctrl+C` 复制，`Ctrl+S` 保存 PNG，`Ctrl+P` 贴图 |
 | 复制后继续用图 | 点预览卡片或托盘的「标注上次截图」继续编辑，拖出预览卡片可发送 PNG 文件。桌面贴图可移动、滚轮缩放、`Alt` 加滚轮调透明度，双击关闭，右键可继续标注 |
+
+长图预览会显示完整尺寸。点「标注」可滚到任意位置继续画，回车导出整张图。长图贴图用滚轮翻看，`Ctrl` 加滚轮缩放，`Home` / `End` 回到开头或跳到末尾。[查看 Windows 长图标注示例](docs/assets/windows-scroll-editor.png)
 
 **从源码构建。** 在 Windows 上安装 .NET SDK（支持 C# 12）和 .NET Framework 4.8 Developer Pack，然后从仓库根目录运行：
 

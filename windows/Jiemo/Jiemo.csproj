@@ -3,13 +3,15 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
     <LangVersion>12.0</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Prefer32Bit>false</Prefer32Bit>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>Jiemo.ico</ApplicationIcon>
     <Product>截墨 Jiemo</Product>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <Description>在冻结的屏幕上框选、标注和复制截图</Description>
   </PropertyGroup>
   <ItemGroup>

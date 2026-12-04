@@ -15,7 +15,14 @@ internal sealed partial class CaptureOverlay : Form
     private readonly FrozenDesktop source;
     private readonly Bitmap frozen;
     private readonly Preferences options;
-    private readonly bool forceEdit;
+    private readonly bool forceEdit, startScrolling, allowScroll;
+    private readonly Rectangle? documentArea;
+    private bool exported;
+    private HScrollBar? scrollX;
+    private VScrollBar? scrollY;
+    internal Rectangle? ScrollRegion { get; private set; }
+    internal WindowStyle ScrollStyle => style.Copy();
+    private bool Document => documentArea.HasValue;
     private readonly CaptureDrawing drawing;
     private readonly Action<Screenshot, FinishAction> finish;
     private WindowStyle style => drawing.Style;
@@ -64,12 +71,15 @@ internal sealed partial class CaptureOverlay : Form
         return Rectangle.Intersect(area, ImageBounds);
     }
     internal CaptureOverlay(FrozenDesktop source, Preferences options, bool forceEdit,
-                            Action<Screenshot, FinishAction> finish, Screenshot? reopen = null)
+                            Action<Screenshot, FinishAction> finish, Screenshot? reopen = null, bool startScrolling = false)
     {
         this.source = source;
         frozen = source.Pixels;
         this.options = options;
         this.forceEdit = forceEdit;
+        this.startScrolling = startScrolling;
+        allowScroll = reopen == null;
+        documentArea = reopen?.ScrollArea;
         this.finish = finish;
         drawing = reopen?.Drawing.Copy() ?? new CaptureDrawing();
         drawing.Style = reopen?.Style.Copy() ?? options.Frame.Copy();
@@ -89,6 +99,12 @@ internal sealed partial class CaptureOverlay : Form
         Text = "截墨 · 区域截图";
         cursor = PointToClient(System.Windows.Forms.Cursor.Position);
         monitor = ScreenBox(cursor);
+        if (Document)
+        {
+            ScaleFactor = reopen!.Scale;
+            ConfigureDocument();
+            return;
+        }
         if (reopen != null)
         {
             selection = reopen.Selection;
@@ -106,12 +122,12 @@ internal sealed partial class CaptureOverlay : Form
     }
     private void SessionSwitch(object sender, SessionSwitchEventArgs e)
     {
-        if (e.Reason == SessionSwitchReason.SessionLock && IsHandleCreated)
+        if (!Document && e.Reason == SessionSwitchReason.SessionLock && IsHandleCreated)
             BeginInvoke((Action)Close);
     }
     protected override void WndProc(ref Message m)
     {
-        if (Visible && (m.Msg == 0x007E || (m.Msg == 0x0218 && m.WParam.ToInt32() == 4)))
+        if (!Document && Visible && (m.Msg == 0x007E || (m.Msg == 0x0218 && m.WParam.ToInt32() == 4)))
             BeginInvoke((Action)Close);
         if (m.Msg == 0x000F && drag == Drag.Create && !magnifier)
         {
@@ -150,6 +166,10 @@ internal sealed partial class CaptureOverlay : Form
     {
         if (buttons.Count == 0)
             BuildToolbar();
+        if (Document)
+        {
+            drawing.Reframe(ImageBounds); editing = true; toolbar.Visible = true; RefreshBar(); Invalidate(); return;
+        }
         drawing.Reframe(selection);
         editing = true;
         monitor = ScreenBox(selection.Location);
@@ -240,13 +260,14 @@ internal sealed partial class CaptureOverlay : Form
         }
         if (selected >= 0 && (handle = FindHandle(drawing[selected].Bounds, local)) >= 0)
             drag = Drag.Mark;
-        else if ((handle = FindHandle(selection, origin)) >= 0)
+        else if (!Document && (handle = FindHandle(selection, origin)) >= 0)
             drag = Drag.Region;
         else if (selection.Contains(origin))
         {
             if (tool == InkTool.Select || (selected >= 0 && hit == selected))
             {
                 selected = hit;
+                if (Document && hit < 0) { RefreshBar(); Invalidate(); return; }
                 drag = hit >= 0 ? Drag.Mark : Drag.Region;
                 if (hit >= 0)
                     LoadStroke(drawing[hit]);
@@ -263,7 +284,7 @@ internal sealed partial class CaptureOverlay : Form
                 drag = Drag.Draw;
             }
         }
-        else if (drawing.Count == 0 && tool == InkTool.Select)
+        else if (!Document && drawing.Count == 0 && tool == InkTool.Select)
         {
             editing = false;
             toolbar.Visible = false;
@@ -455,6 +476,7 @@ internal sealed partial class CaptureOverlay : Form
                 Invalidate();
                 return;
             }
+            if (startScrolling) { StartScroll(); return; }
             if (forceEdit || options.Annotate ? (ModifierKeys & Keys.Control) == 0
                                               : (ModifierKeys & Keys.Alt) != 0)
                 OpenEditor();
@@ -553,12 +575,27 @@ internal sealed partial class CaptureOverlay : Form
         RefreshBar();
         Invalidate();
     }
+    private void StartScroll()
+    {
+        if (!allowScroll || selection.Width < 32 || selection.Height < 32)
+        {
+            if (allowScroll) MessageBox.Show(this, "请框选至少 32 × 32 像素的滚动区域。");
+            return;
+        }
+        var global = selection;
+        global.Offset(source.Desktop.Location);
+        ScrollRegion = global;
+        Close();
+    }
+
     private void Finish(FinishAction action)
     {
         CommitText();
         try
         {
-            finish(new Screenshot(source, selection, drawing, style, ScaleFactor), action);
+            if (startScrolling && action == FinishAction.Default) { StartScroll(); return; }
+            finish(new Screenshot(source, Document ? ImageBounds : selection, drawing, style, ScaleFactor, documentArea), action);
+            exported = true;
             Close();
         }
         catch (Exception e)

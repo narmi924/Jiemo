@@ -143,6 +143,10 @@ struct AnnotationDocument {
   编辑完成后转为模型
 - **Esc 安全退出**：任何状态都能用 Esc 退出，防止覆盖层卡死
 
+## Windows 长截图
+
+`DesktopFrames` 在选区所属的显卡上通过 DXGI Desktop Duplication 获取桌面帧，D3D11 只回读选区。后台线程将像素交给 `ScrollStitcher`，按行或列对齐、双向扩展正文。`ScrollSession` 在 UI 线程显示缩略图与操作条，完成后接入已有的 `Screenshot` 输出。长图保留实际框选位置和独立的文档坐标；编辑器和贴图按视口绘制，导出时使用原图坐标。
+
 ## 4. 依赖
 
 - `KeyboardShortcuts`（MIT）：全局快捷键 + 设置录制控件

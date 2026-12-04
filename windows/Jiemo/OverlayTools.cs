@@ -37,11 +37,12 @@ internal sealed partial class CaptureOverlay
         toolbar.Items.Add(styles);
         styles.DropDownItems.Add("样式");
         styles.DropDownOpening += (_, _) => StyleMenu();
-        toolbar.Items.Add(frame);
+        if (!Document) toolbar.Items.Add(frame);
         frame.DropDownItems.Add("窗口外观");
         frame.DropDownOpening += (_, _) => FrameMenu();
         undo = Button("撤销", "Ctrl+Z", () => History(false));
         redo = Button("重做", "Ctrl+Y", () => History(true));
+        if (allowScroll) Button("长截图", "Ctrl+L", StartScroll);
         Button("贴图", "Ctrl+P", () => Finish(FinishAction.Pin));
         Button("保存", "Ctrl+S", () => Finish(FinishAction.Save));
         Button(options.Output.ToString(), "Enter", () => Finish(FinishAction.Default));
@@ -70,6 +71,7 @@ internal sealed partial class CaptureOverlay
     {
         if (!editing)
             return;
+        if (Document) { LayoutDocument(); return; }
         var size = toolbar.GetPreferredSize(Size.Empty);
         toolbar.Size = new Size(Math.Min(monitor.Width, size.Width), size.Height);
         toolbar.Location =
@@ -247,7 +249,7 @@ internal sealed partial class CaptureOverlay
             drawing.Redo();
         else
             drawing.Undo();
-        selection = drawing.Crop;
+        if (!Document) selection = drawing.Crop;
         selected = -1;
         adjustment = "";
         RefreshBar();
@@ -264,6 +266,7 @@ internal sealed partial class CaptureOverlay
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
+        if (Document && (ModifierKeys & Keys.Alt) == 0) { PanDocument(-Math.Sign(e.Delta) * Px(56), (ModifierKeys & Keys.Shift) != 0); return; }
         if (!editing || Effective is InkTool.Select or InkTool.Spotlight)
             return;
         int step = Math.Sign(e.Delta);
@@ -311,7 +314,8 @@ internal sealed partial class CaptureOverlay
             Escape();
             return true;
         }
-        if (keys == Keys.L)
+        if (keys == (Keys.Control | Keys.L) && editing && allowScroll) { StartScroll(); return true; }
+        if (keys == Keys.L && !Document)
         {
             magnifier = !magnifier;
             Invalidate();
@@ -325,7 +329,7 @@ internal sealed partial class CaptureOverlay
             Close();
             return true;
         }
-        if (keys == (Keys.Control | Keys.A) && drag == Drag.None)
+        if (!Document && keys == (Keys.Control | Keys.A) && drag == Drag.None)
         {
             selection = monitor;
             OpenEditor();
@@ -351,11 +355,12 @@ internal sealed partial class CaptureOverlay
                 drawing.Replace(selected, s, !Group("微调" + selected));
                 RefreshBar();
             }
+            else if (Document) { PanDocument((dx == 0 ? dy : dx) * 12, dx != 0); return true; }
             else if ((keys & Keys.Alt) != 0)
                 selection = ResizeBox(selection, 4, dx, dy, monitor, false);
             else
                 selection = MoveBox(selection, dx, dy, monitor);
-            drawing.Reframe(selection);
+            if (!Document) drawing.Reframe(selection);
             PositionBar();
             Invalidate();
             return true;
@@ -419,6 +424,7 @@ internal sealed partial class CaptureOverlay
                 Choose(InkTool.Select);
                 break;
             case Keys.B:
+                if (Document) break;
                 drawing.Remember();
                 style.Enabled = !style.Enabled;
                 RefreshBar();
@@ -456,6 +462,7 @@ internal sealed partial class CaptureOverlay
     } // 冻结屏幕完整覆盖所有脏区域。
     protected override void OnPaint(PaintEventArgs e)
     {
+        if (Document) { PaintDocument(e.Graphics, e.ClipRectangle); base.OnPaint(e); return; }
         if (paintBands is { Length: > 1 and < 32 })
         {
             foreach (var band in paintBands)
@@ -539,6 +546,10 @@ internal sealed partial class CaptureOverlay
                 g.DrawLine(line, cursor.X, monitor.Top, cursor.X, monitor.Bottom);
             }
         }
+        if (startScrolling && selection.IsEmpty && drag == Drag.None)
+            TextRenderer.DrawText(g, "长截图 · 框选要滚动的区域，松手开始", Font,
+                new Rectangle(monitor.Left, monitor.Top + Px(12), monitor.Width, Px(28)), Color.White,
+                Color.FromArgb(50, 50, 50), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         if (magnifier && (!editing || drag == Drag.Region))
             PaintMagnifier(g);
     }

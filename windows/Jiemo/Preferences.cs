@@ -75,9 +75,18 @@ public sealed class Preferences
     internal static int[] Preset(int preset)
     {
         Keys mods = preset == 1 ? Keys.Alt : preset == 2 ? Keys.Control | Keys.Alt : Keys.Control | Keys.Shift;
-        Keys[] codes = preset == 0 ? [Keys.F1, Keys.F2, Keys.F3, Keys.F4] : [Keys.A, Keys.E, Keys.F, Keys.R];
+        Keys[] codes = preset == 0 ? [Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.L] : [Keys.A, Keys.E, Keys.F, Keys.R, Keys.L];
         return codes.Select(k => (int)(mods | k)).ToArray();
     }
+    internal static int[] RestoreShortcuts(int[] keys)
+    {
+        if (keys.Length == 5) return keys;
+        if (keys.Length != 4) return Preset(0);
+        int preset = Enumerable.Range(0, 3).FirstOrDefault(i => Preset(i).Take(4).SequenceEqual(keys));
+        int extra = Preset(preset)[4];
+        return keys.Concat(new[] { keys.Contains(extra) ? 0 : extra }).ToArray();
+    }
+
     private static readonly string DirectoryPath =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Jiemo");
     private static readonly string SettingsFile = Path.Combine(DirectoryPath, "settings.xml");
@@ -109,8 +118,7 @@ public sealed class Preferences
                 f.Shadow = (bool?)frame.Element("Shadow") ?? f.Shadow; f.Padding = (int?)frame.Element("Padding") ?? f.Padding; f.Radius = (int?)frame.Element("Radius") ?? f.Radius;
             }
             var keys = x.Element("Shortcuts")?.Elements("int").Select(n => (int)n).ToArray();
-            if (keys?.Length == 4)
-                p.Shortcuts = keys;
+            if (keys != null) p.Shortcuts = RestoreShortcuts(keys);
             var r = x.Element("LastRegion");
             if (r != null) p.LastRegion = new Rectangle((int?)r.Element("X") ?? 0, (int?)r.Element("Y") ?? 0, (int?)r.Element("Width") ?? 0, (int?)r.Element("Height") ?? 0);
             p.LastDisplay = (string?)x.Element("LastDisplay") ?? "";
@@ -193,8 +201,8 @@ public sealed class Preferences
 internal sealed class SettingsForm : Form
 {
     internal Preferences Values { get; }
-    private readonly TextBox[] keys = new TextBox[4];
-    internal static readonly string[] Actions = ["区域截图", "区域截图并标注", "全屏截图", "重截上次区域"];
+    private readonly TextBox[] keys = new TextBox[5];
+    internal static readonly string[] Actions = ["区域截图", "区域截图并标注", "全屏截图", "重截上次区域", "长截图"];
     internal static string Shortcut(int value) => value == 0 ? "未设置"
                                                              : new KeysConverter().ConvertToString((Keys)value)!;
     protected override void OnShown(EventArgs e)
