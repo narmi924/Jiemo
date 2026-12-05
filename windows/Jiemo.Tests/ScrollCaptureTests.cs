@@ -137,14 +137,24 @@ public class ScrollCaptureTests
         Assert.Equal(Pixel(Width - 2, 119), image.GetPixel(Width - 2, 119).ToArgb());
     }
 
+    [Theory]
+    [InlineData(0, Keys.Control | Keys.Shift | Keys.F5)]
+    [InlineData(1, Keys.Alt | Keys.L)]
+    [InlineData(2, Keys.Control | Keys.Alt | Keys.L)]
+    public void ScrollShortcutMatchesThePresetOnInstallAndUpgrade(int preset, Keys expected)
+    {
+        var shortcuts = Preferences.Preset(preset);
+        var previous = shortcuts.Take(4).ToArray();
+        Assert.Equal((int)expected, shortcuts[4]);
+        Assert.Equal(previous.Append((int)expected), Preferences.RestoreShortcuts(previous));
+    }
+
     [Fact]
     public void ACustomShortcutSurvivesUpgradeEvenIfItUsesTheNewDefault()
     {
         var keys = Preferences.Preset(0).Take(4).ToArray();
         keys[1] = Preferences.Preset(0)[4];
         Assert.Equal(keys.Concat(new[] { 0 }), Preferences.RestoreShortcuts(keys));
-        var alt = Preferences.Preset(1);
-        Assert.Equal(alt, Preferences.RestoreShortcuts(alt.Take(4).ToArray()));
     }
 
     [Fact]

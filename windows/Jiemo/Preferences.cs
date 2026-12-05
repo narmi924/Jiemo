@@ -75,7 +75,7 @@ public sealed class Preferences
     internal static int[] Preset(int preset)
     {
         Keys mods = preset == 1 ? Keys.Alt : preset == 2 ? Keys.Control | Keys.Alt : Keys.Control | Keys.Shift;
-        Keys[] codes = preset == 0 ? [Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.L] : [Keys.A, Keys.E, Keys.F, Keys.R, Keys.L];
+        Keys[] codes = preset == 0 ? [Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.F5] : [Keys.A, Keys.E, Keys.F, Keys.R, Keys.L];
         return codes.Select(k => (int)(mods | k)).ToArray();
     }
     internal static int[] RestoreShortcuts(int[] keys)
